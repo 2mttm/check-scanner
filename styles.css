@@ -1,85 +1,17 @@
-/* Основные стили для текста и расположения */
-body {
-    font-family: Arial, sans-serif;
-    margin: 20px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-}
-
-h1 {
-    margin-bottom: 20px;
-}
-
-#reader {
-    width: 100%;
-    /*height: 100%;*/
-    max-width: 500px;
-    /*max-height: 500px;*/
-    margin: 20px auto;
-}
-
-input[type="text"], button {
-    width: 100%;
-    max-width: 500px;
-    padding: 15px;
-    margin: 10px 0;
-    font-size: 18px;
-    border: none;
-    border-radius: 5px;
-}
-
-button {
-    background-color: #007bff;
-    color: white;
-    cursor: pointer;
-    transition: background-color 0.3s ease;
-}
-
-button:hover {
-    background-color: #0056b3;
-}
-
-/* Стили для блока с контентом */
-#content {
-    margin-top: 20px;
-    padding: 15px;
-    background-color: #f0f0f0;
-    width: 100%;
-    max-width: 500px;
-    border-radius: 5px;
-    font-family: monospace;
-}
-
-/* Адаптация для мобильных устройств */
-@media (max-width: 768px) {
-    #start-scanner {
-        width: 100vw;
-        height: 50vh;
-        font-size: 24px;
-        padding: 20px;
-    }
-
-    button {
-        width: 90vw;
-        font-size: 18px;
-    }
-
-    #html5-qrcode-button-file-selection {
-        width: auto;
-    }
-
-    #reader {
-        width: 90vw;
-    }
-
-    #content {
-        width: 90vw;
-    }
-}
-
-@media (min-width: 769px) {
-    button {
-        padding: 10px 20px;
-    }
-}
+:root { color-scheme: light dark; --line: #8886; --accent: #0a62c9; }
+* { box-sizing: border-box; }
+body { font: 16px/1.45 system-ui, sans-serif; margin: 0; padding: 16px; }
+main { max-width: 520px; margin: 0 auto; }
+h1 { font-size: 24px; margin: 0 0 12px; }
+h2 { font-size: 18px; margin: 24px 0 8px; }
+input, textarea, button, .button { width: 100%; font: inherit; padding: 12px; margin: 6px 0; border-radius: 8px; border: 1px solid var(--line); }
+button, .button { display: block; background: var(--accent); color: #fff; border: 0; text-align: center; text-decoration: none; cursor: pointer; }
+button:disabled { opacity: .5; }
+[hidden] { display: none !important; }
+#head { font-weight: 600; }
+#warnings { color: #c22; }
+.item { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.item span:first-child { overflow-wrap: anywhere; }
+.item input { grid-column: 1 / -1; padding: 8px; }
+details { margin-top: 24px; }
+summary { cursor: pointer; padding: 8px 0; }

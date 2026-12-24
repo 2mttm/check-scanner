@@ -1,368 +1,161 @@
 const CLIENT_ID = '264415427079-9ic9kqr20fffuiocp52e807qu3pab8ef.apps.googleusercontent.com';
-const API_KEY = 'AIzaSyBHZNkYNyOsCxGpyminQAbyLRNSwvn5Nig';
 const SCOPES = 'https://www.googleapis.com/auth/spreadsheets';
-const DISCOVERY_DOC = 'https://sheets.googleapis.com/$discovery/rest?version=v4';
+const TAB = 'Чеки';
+const HEADERS = ['Дата', 'Магазин', 'Товар', 'Кол-во', 'Цена', 'Сумма', 'Категория', 'ID чека'];
 
-let tokenClient;
-let gapiInited = false;
-let gisInited = false;
-let checkData = '';
+const $ = id => document.getElementById(id);
+const store = {
+    get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* память недоступна */ } },
+};
+let current = null, token = null, tokenUntil = 0, scanner = null;
+const say = t => { $('status').textContent = t; };
 
-// TODO: settings (keep account, set spreadsheet id)
-// TODO: stop the scanner on successful scan but don't clear it
-
-
-let html5QrcodeScanner = new Html5QrcodeScanner(
-    "reader",
-    {fps: 10, qrbox: {width: 250, height: 250}});
-html5QrcodeScanner.render(onScanSuccess, onScanError)
-
-// Инициализация событий и обработчиков
-function init() {
-    document.getElementById('continue').addEventListener('click', handleContinueClick);
-    document.getElementById('send-to-sheets').addEventListener('click', handleSendToSheetsClick);
+// --- Чек ---
+function load(text) {
+    $('receipt').hidden = true;
+    current = null;
+    try { current = parseReceipt(text); } catch (e) { return say(e.message); }
+    say('');
+    const known = store.get('categories', {});
+    $('head').textContent = `${current.store} · ${current.date} · ${(current.total ?? current.sum).toFixed(2)} MDL`;
+    $('warnings').textContent = current.warnings.length ? 'Проверьте: ' + current.warnings.join(' ') : '';
+    $('items').replaceChildren(...current.items.map(it => {
+        const row = document.createElement('div');
+        row.className = 'item';
+        const name = document.createElement('span');
+        name.textContent = it.item;
+        const sum = document.createElement('span');
+        sum.textContent = `${it.qty} × ${it.price.toFixed(2)} = ${it.total.toFixed(2)}`;
+        const cat = document.createElement('input');
+        cat.placeholder = 'Категория';
+        cat.setAttribute('aria-label', 'Категория: ' + it.item);
+        cat.setAttribute('list', 'categories');
+        cat.value = it.category = known[it.item] || '';
+        cat.oninput = () => { it.category = cat.value.trim(); };
+        row.append(name, sum, cat);
+        return row;
+    }));
+    $('categories').replaceChildren(...[...new Set(Object.values(known))].map(c => new Option(c, c)));
+    $('send').disabled = !current.items.length;
+    $('receipt').hidden = false;
+    scrollTo(0, 0);
 }
 
-function onScanSuccess(decodedText, decodedResult) {
-    const qrResultInput = document.getElementById('qr-result');
-    qrResultInput.value = decodedText;
+// Закладка открывает этот сайт с текстом чека после «#d=». Эта часть адреса на сервер не уходит.
+function readHash() {
+    if (!location.hash.startsWith('#d=')) return;
+    let text;
+    try { text = decodeURIComponent(location.hash.slice(3)); } catch { return say('Не удалось прочитать данные закладки.'); }
+    history.replaceState(null, '', location.pathname);
+    load(text);
 }
 
-function onScanError(errorMessage) {
-    // console.warn(`Ошибка сканирования: ${errorMessage}`);
+function bookmarklet() {
+    const site = location.origin + location.pathname;
+    return `javascript:(()=>{const t=document.body.innerText,i=t.search(/COD\\s+FISCAL/i);if(location.hostname!=='mev.sfs.md'||i<0){alert('Сначала откройте чек на mev.sfs.md');return}const a=t.lastIndexOf('\\n',t.slice(0,i).trimEnd().length-1)+1,e=t.indexOf('Ați depistat');location.href=${JSON.stringify(site)}+'#d='+encodeURIComponent(t.slice(a,e<0?undefined:e))})()`;
 }
 
-// Обработчик клика для кнопки "Продолжить"
-function handleContinueClick() {
-    let qrCode = document.getElementById('qr-result').value;
-    if (qrCode.startsWith('https://sift-mev.sfs.md/receipt/')) qrCode = 'https://mev.sfs.md/receipt-verifier/' + qrCode.split('/')[4]
-    if (qrCode) {
-        fetchAndParseWebsite(qrCode);
-    } else {
-        Swal.fire({
-            title: "Please scan or insert a link to mev.sfs.md",
-            icon: "error",
-        });
-    }
+// --- Сканер ---
+function setLink(value) {
+    const url = receiptUrl(value);
+    $('open').hidden = !url;
+    if (url) $('open').href = url;
+    say(value && !url ? 'Это не ссылка на чек mev.sfs.md.' : '');
 }
-
-// Функция для парсинга сайта по ссылке
-async function fetchAndParseWebsite(url) {
-    const proxyUrl = 'https://corsproxy.io/?';
-
+async function toggleScan() {
+    if (scanner) { const s = scanner; scanner = null; $('scan').textContent = 'Сканировать QR'; await s.stop().catch(() => {}); return; }
+    scanner = new Html5Qrcode('reader');
+    $('scan').textContent = 'Остановить';
     try {
-        const response = await fetch(proxyUrl + encodeURIComponent(url));
-        const html = await response.text();
-        parseHtml(html);
-    } catch (error) {
-        Swal.fire({title: "Error on fetching step. Please contact developer.", icon: "error"});
-        console.error("Parsing or fetching error:", error);
-        document.getElementById('content').innerHTML = "Parsing error!";
-    }
+        await scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: 250 }, text => {
+            if (!scanner) return;
+            $('link').value = text;
+            setLink(text);
+            toggleScan();
+        }, () => {});
+    } catch { scanner = null; $('scan').textContent = 'Сканировать QR'; say('Нет доступа к камере.'); }
 }
 
-// Функция для разбора полученного HTML
-function parseHtml(html) {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, 'text/html');
-    const targetElement = doc.querySelector('.col-span-1.md\\:col-span-3.lg\\:col-span-2.xl\\:col-span-1.px-5.font-monospace');
-
-    if (targetElement) {
-        document.getElementById('content').innerHTML = targetElement.innerHTML;
-        document.getElementById('send-to-sheets').style.display = 'block';
-        checkData = extractRelevantDivs(targetElement);
-        console.log(checkData);
-    } else {
-        document.getElementById('content').innerHTML = "Element not found!";
-    }
-}
-
-// Функция для извлечения div-ов с нужными классами
-function extractRelevantDivs(parentElement) {
-    const extractedContent = [];
-    let currentGroup;
-    let skip = false;
-
-    for (let i = 0; i < parentElement.children.length; i++) {
-        const child = parentElement.children[i]
-
-        if (child.classList.contains('flex') &&
-            child.classList.contains('justify-between') &&
-            child.classList.contains('items-center')) {
-
-            if (extractedContent.length === 0) {
-                if (!currentGroup) {
-                    currentGroup = [];
-                    skip = false;
-                }
-
-                if (skip) {
-                    skip = false;
-                    continue;
-                }
-
-                const qty = parseFloat(child.children[1].textContent.replaceAll(' ', '').split('x')[0]);
-                const price = parseFloat(child.children[1].textContent.replaceAll(' ', '').split('x')[1]);
-                const total = parseFloat(parentElement.children[i+1].children[1].textContent);
-
-                currentGroup.push({
-                    item: child.children[0].textContent,
-                    qty: qty,
-                    price: price,
-                    total: total,
-                });
-
-                skip = true;
-
-            } else {
-                if (!currentGroup) currentGroup = [];
-                for (const innerChild of child.children)
-                    currentGroup.push(innerChild.textContent.replaceAll('\n', '').trim())
-            }
-
-        } else if (currentGroup) {
-            extractedContent.push(currentGroup);
-            currentGroup = undefined;
-        }
-    }
-
-    return extractedContent.length ? extractedContent : "Could not find the data groups.";
-}
-
-// Обработчик клика для кнопки "Send to Google Sheets"
-async function handleSendToSheetsClick() {
-    await signIn();  // Запрашиваем авторизацию перед отправкой данных
-}
-
-// Функция для отправки данных в Google Sheets
-async function sendDataToSheets(data) {
-    const {isConfirmed} = await Swal.fire({
-        title: 'Create a new Google Sheets document?',
-        showCancelButton: true,
-        confirmButtonText: 'Yes',
-        cancelButtonText: 'No (use an existing one)',
-    });
-
-    if (isConfirmed) {
-        createSpreadsheet(data);
-    } else {
-        const {value: spreadsheetId} = await Swal.fire({
-            title: 'Insert ID of an existing document',
-            input: 'text',
-            showCancelButton: true,
-        });
-
-        if (spreadsheetId) {
-            await addDataToExistingSpreadsheet(spreadsheetId, data);
-        }
-    }
-}
-
-// Функция для добавления данных в существующий документ
-async function addDataToExistingSpreadsheet(spreadsheetId, data) {
-    const sheetName = 'Data';
-
-    // Получаем информацию о листах в документе
-    const sheetsResponse = await gapi.client.sheets.spreadsheets.get({
-        spreadsheetId: spreadsheetId,
-    });
-
-    const sheets = sheetsResponse.result.sheets;
-    const sheetExists = sheets.some(sheet => sheet.properties.title === sheetName);
-
-    if (!sheetExists) {
-        // Если лист не существует, создаем его
-        await gapi.client.sheets.spreadsheets.batchUpdate({
-            spreadsheetId: spreadsheetId,
-            resource: {
-                requests: [{
-                    addSheet: {
-                        properties: {
-                            title: sheetName,
-                        },
-                    },
-                }],
-            },
-        }).then(() => {
-            // Добавляем заголовки после создания листа
-            return gapi.client.sheets.spreadsheets.values.update({
-                spreadsheetId: spreadsheetId,
-                range: `${sheetName}!A1:E1`,
-                valueInputOption: 'RAW',
-                resource: {
-                    values: [['Item', 'Date', 'Qty', 'Price', 'Total']],
-                },
-            });
-        }).catch((err) => {
-            console.error("Error on adding sheet:", err);
-            Swal.fire({
-                title: "Could not create a sheet",
-                icon: "error"
-            });
-        });
-    } else {
-        // Если лист существует, добавляем заголовки только если они отсутствуют
-        const headersResponse = await gapi.client.sheets.spreadsheets.values.get({
-            spreadsheetId: spreadsheetId,
-            range: `${sheetName}!A1:D1`,
-        });
-
-        const headers = headersResponse.result.values;
-        if (!headers || headers.length === 0) {
-            await gapi.client.sheets.spreadsheets.values.update({
-                spreadsheetId: spreadsheetId,
-                range: `${sheetName}!A1:E1`,
-                valueInputOption: 'RAW',
-                resource: {
-                    values: [['Item', 'Date', 'Qty', 'Price', 'Total']],
-                },
-            });
-        }
-    }
-
-    // Добавляем данные
-    const dateValue = `${data[4][0].split(' ')[1]} ${data[4][1].split(' ')[1]}`; // Объединяем дату и время
-    const values = data[0].map(item => ([
-        item.item,
-        dateValue,
-        item.qty,
-        item.price,
-        item.total,
-    ]));
-
-    await gapi.client.sheets.spreadsheets.values.append({
-        spreadsheetId: spreadsheetId,
-        range: `${sheetName}!A2`, // Начинаем с A2, чтобы не перезаписывать заголовки
-        valueInputOption: 'RAW',
-        resource: {
-            values: values,
+// --- Google Таблица ---
+function auth() {
+    if (token && Date.now() < tokenUntil) return Promise.resolve();
+    if (!window.google?.accounts) return Promise.reject(new Error('Вход Google ещё не загрузился, попробуйте снова.'));
+    return new Promise((ok, fail) => google.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID, scope: SCOPES,
+        callback: r => {
+            if (r.error) return fail(new Error('Google: ' + r.error));
+            token = r.access_token; tokenUntil = Date.now() + (r.expires_in - 60) * 1000; ok();
         },
+        error_callback: () => fail(new Error('Вход в Google отменён.')),
+    }).requestAccessToken({ prompt: '' }));
+}
+async function sheets(path, body, method = body ? 'POST' : 'GET') {
+    const r = await fetch('https://sheets.googleapis.com/v4/spreadsheets' + path, {
+        method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body),
     });
-    const spreadsheetUrl = 'https://docs.google.com/spreadsheets/d/' + spreadsheetId;
-    Swal.fire({
-        title: "All the data has been added successfully!",
-        html: `<a href="${spreadsheetUrl}" target="_blank">Open Spreadsheet</a>`,
-        icon: "success"
-    });
+    const data = await r.json();
+    if (!r.ok) throw new Error('Google Таблицы: ' + (data.error?.message || r.status));
+    return data;
 }
+const range = r => '/values/' + encodeURIComponent(`'${TAB}'!${r}`);
+const asText = s => s ? "'" + s : '';   // чтобы название не превратилось в формулу или дату
 
-// Функция для создания нового документа в Google Sheets
-async function createSpreadsheet(data) {
-    if (!gapiInited) {
-        console.error('Google API not initialized');
-        Swal.fire({title: "Google API not initialized", icon: "error"});
-        return;
-    }
-
-    try {
-        const dateValue = `${data[4][0].split(' ')[1]} ${data[4][1].split(' ')[1]}`; // Объединяем дату и время
-        const response = await gapi.client.sheets.spreadsheets.create({
-            properties: {
-                title: "Abobus " + new Date().toJSON()
-            },
-            sheets: [
-                {
-                    properties: {
-                        title: "Data"
-                    },
-                    data: [
-                        {
-                            rowData: [
-                                {
-                                    values: [
-                                        {userEnteredValue: {stringValue: "Item"}},
-                                        {userEnteredValue: {stringValue: "Date"}},
-                                        {userEnteredValue: {stringValue: "Qty"}},
-                                        {userEnteredValue: {stringValue: "Price"}},
-                                        {userEnteredValue: {stringValue: "Total"}},
-                                    ],
-                                },
-                            ],
-                        },
-                    ],
-                },
-            ],
-        });
-
-        const spreadsheetUrl = response.result.spreadsheetUrl;
-        console.log("Document created:", response);
-        Swal.fire({
-            title: "New document successfully created",
-            html: `<a href="${spreadsheetUrl}" target="_blank">Open Spreadsheet</a>`,
-            icon: "success",
-        });
-
-        const values = data[0].map(item => ([
-            item.item,
-            dateValue,
-            item.qty,
-            item.price,
-            item.total,
-        ]));
-
-        await gapi.client.sheets.spreadsheets.values.append({
-            spreadsheetId: response.result.spreadsheetId,
-            range: "Data!A2",
-            valueInputOption: 'RAW',
-            resource: {
-                values: values,
-            },
-        });
-
-    } catch (error) {
-        console.error("Could not create a new document:", error);
-        Swal.fire({title: "Could not create a new document", icon: "error"});
-    }
-}
-
-// Google API initialization and authorization
-function gapiLoaded() {
-    gapi.load('client', initializeGapiClient);
-}
-
-async function initializeGapiClient() {
-    try {
-        await gapi.client.init({
-            apiKey: API_KEY,
-            discoveryDocs: [DISCOVERY_DOC],
-        });
-        gapiInited = true;
-    } catch (error) {
-        console.error('Google API initialization error:', error);
-        Swal.fire({title: "Could not initialize Google API", icon: "error"});
-    }
-}
-
-function gisLoaded() {
-    tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: CLIENT_ID,
-        scope: SCOPES,
-        callback: async (resp) => {
-            try {
-                if (resp.error) {
-                    throw new Error(resp.error);
-                }
-                await sendDataToSheets(checkData);
-            } catch (error) {
-                console.error(error)
-                Swal.fire({
-                        title: "Google Sheets error",
-                        text: JSON.stringify(JSON.parse(error.body).error),
-                        icon: "error"
-                    }
-                )
-            }
-        },
-    });
-    gisInited = true;
-}
-
-async function signIn() {
-    if (gapi.client.getToken() === null) {
-        tokenClient.requestAccessToken({prompt: 'consent'});
+async function ensureSheet() {
+    let id = store.get('sheet', '');
+    if (!id) {
+        id = (await sheets('', { properties: { title: 'Мои чеки' }, sheets: [{ properties: { title: TAB } }] })).spreadsheetId;
+        store.set('sheet', id);
+        showSheet();
     } else {
-        tokenClient.requestAccessToken({prompt: ''});
+        const meta = await sheets(`/${id}?fields=sheets.properties.title`);
+        if (!meta.sheets.some(s => s.properties.title === TAB))
+            await sheets(`/${id}:batchUpdate`, { requests: [{ addSheet: { properties: { title: TAB } } }] });
     }
+    const head = await sheets(`/${id}${range('A1:H1')}`);
+    if (!head.values) await sheets(`/${id}${range('A1:H1')}?valueInputOption=RAW`, { values: [HEADERS] }, 'PUT');
+    return id;
+}
+async function send() {
+    const c = current;
+    $('send').disabled = true;
+    try {
+        await auth();
+        say('Записываю…');
+        const id = await ensureSheet();
+        const ids = (await sheets(`/${id}${range('H2:H')}`)).values || [];
+        if (c.id && ids.some(r => r[0] === c.id)) return say('Этот чек уже есть в таблице.');
+        await sheets(`/${id}${range('A1')}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
+            values: c.items.map(i => [c.date, asText(c.store), asText(i.item), i.qty, i.price, i.total, asText(i.category), asText(c.id)]),
+        });
+        const known = store.get('categories', {});
+        c.items.forEach(i => { if (i.category) known[i.item] = i.category; });
+        store.set('categories', known);
+        say(`Готово, строк добавлено: ${c.items.length}. `);
+        const a = document.createElement('a');
+        a.href = 'https://docs.google.com/spreadsheets/d/' + id; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Открыть таблицу';
+        $('status').append(a);
+    } catch (e) { say(e.message); $('send').disabled = false; }
+}
+function showSheet() {
+    const id = store.get('sheet', '');
+    $('sheet').value = id ? 'https://docs.google.com/spreadsheets/d/' + id : '';
 }
 
-init();
+$('scan').onclick = toggleScan;
+$('link').oninput = e => setLink(e.target.value);
+$('parse').onclick = () => load($('text').value);
+$('send').onclick = send;
+$('sheet').onchange = e => {
+    const v = e.target.value.trim(), m = v.match(/\/d\/([\w-]{20,})/) || v.match(/^([\w-]{20,})$/);
+    if (v && !m) return say('Не похоже на ссылку Google Таблицы.');
+    store.set('sheet', m ? m[1] : ''); say('Сохранено.');
+};
+$('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('bookmarklet').value); say('Код скопирован.'); } catch { $('bookmarklet').select(); }
+};
+$('bookmarklet').value = bookmarklet();
+showSheet();
+addEventListener('hashchange', readHash);
+readHash();

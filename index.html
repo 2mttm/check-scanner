@@ -3,25 +3,52 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Receipt Scanner & Parser</title>
+    <title>Сканер чеков</title>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<main>
+    <h1>Сканер чеков</h1>
 
-<div id="reader"></div>
+    <section id="receipt" hidden>
+        <div id="head"></div>
+        <div id="warnings" role="alert"></div>
+        <div id="items"></div>
+        <button id="send">Добавить в таблицу</button>
+    </section>
+    <p id="status" role="status"></p>
 
-<input type="text" id="qr-result" placeholder="Receipt link to mev.sfs.md">
+    <section>
+        <h2>1. Откройте чек</h2>
+        <button id="scan">Сканировать QR</button>
+        <div id="reader"></div>
+        <input type="url" id="link" placeholder="или ссылка из QR" aria-label="Ссылка из QR">
+        <a id="open" class="button" target="_blank" rel="noopener" hidden>Открыть чек на mev.sfs.md</a>
+    </section>
 
-<button id="continue">Get Receipt</button>
+    <section>
+        <h2>2. Передайте его сюда</h2>
+        <p>На странице чека запустите закладку «Чек». Или скопируйте весь текст страницы и вставьте:</p>
+        <textarea id="text" rows="4" placeholder="Текст чека" aria-label="Текст чека"></textarea>
+        <button id="parse">Разобрать</button>
+    </section>
 
-<div id="content"></div>
-
-<button id="send-to-sheets" style="display: none;">Send to Google Sheets</button>
-
-<script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <details>
+        <summary>Настройка</summary>
+        <h2>Таблица</h2>
+        <p>Ссылка на вашу Google Таблицу. Если оставить пустой, создастся новая.</p>
+        <input type="text" id="sheet" placeholder="https://docs.google.com/spreadsheets/d/…" aria-label="Ссылка на таблицу">
+        <h2>Закладка «Чек»</h2>
+        <p>Добавьте любую страницу в закладки, назовите её «Чек» и замените адрес на этот код:</p>
+        <textarea id="bookmarklet" rows="4" readonly aria-label="Код закладки"></textarea>
+        <button id="copy">Скопировать код</button>
+        <p>Android, Chrome: на странице чека наберите в адресной строке «Чек» и выберите закладку из подсказок. iPhone, Safari: откройте закладки и нажмите «Чек».</p>
+    </details>
+</main>
+<datalist id="categories"></datalist>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="parser.js"></script>
 <script src="script.js"></script>
-<script async defer src="https://apis.google.com/js/api.js" onload="gapiLoaded()"></script>
-<script async defer src="https://accounts.google.com/gsi/client" onload="gisLoaded()"></script>
 </body>
 </html>
