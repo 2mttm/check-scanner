@@ -42,20 +42,6 @@ function load(text) {
     scrollTo(0, 0);
 }
 
-// Закладка открывает этот сайт с текстом чека после «#d=». Эта часть адреса на сервер не уходит.
-function readHash() {
-    if (!location.hash.startsWith('#d=')) return;
-    let text;
-    try { text = decodeURIComponent(location.hash.slice(3)); } catch { return say('Не удалось прочитать данные закладки.'); }
-    history.replaceState(null, '', location.pathname);
-    load(text);
-}
-
-function bookmarklet() {
-    const site = location.origin + location.pathname;
-    return `javascript:(()=>{const t=document.body.innerText,i=t.search(/COD\\s+FISCAL/i);if(location.hostname!=='mev.sfs.md'||i<0){alert('Сначала откройте чек на mev.sfs.md');return}const a=t.lastIndexOf('\\n',t.slice(0,i).trimEnd().length-1)+1,e=t.indexOf('Ați depistat');location.href=${JSON.stringify(site)}+'#d='+encodeURIComponent(t.slice(a,e<0?undefined:e))})()`;
-}
-
 // --- Сканер ---
 function setLink(value) {
     const url = receiptUrl(value);
@@ -94,7 +80,7 @@ function htmlToText(html) {
 async function fetchReceipt() {
     const url = receiptUrl($('link').value), key = store.get('key', '');
     if (!url) return say('Это не ссылка на чек mev.sfs.md.');
-    if (!key) return say('Для загрузки укажите ключ corsproxy.io в «Настройке» или передайте чек закладкой.');
+    if (!key) return say('Для загрузки укажите ключ corsproxy.io в «Настройке».');
     const short = url.replace('mev.sfs.md/receipt-verifier/', 'sift-mev.sfs.md/receipt/');   // короткий адрес, как в QR
     $('receipt').hidden = true;
     current = null;
@@ -108,10 +94,10 @@ async function fetchReceipt() {
         if (!r.ok) {
             let why = '';
             try { why = JSON.parse(body).message || ''; } catch { /* ответ не JSON */ }
-            throw new Error(`Чек не загрузился (${r.status}). ${why}`.trim() + ' Откройте его и передайте закладкой.');
+            throw new Error(`Чек не загрузился (${r.status}). ${why}`.trim());
         }
         const text = htmlToText(body);
-        if (!/COD\s+FISCAL/i.test(text)) throw new Error('В ответе нет чека. Откройте его и передайте закладкой.');
+        if (!/COD\s+FISCAL/i.test(text)) throw new Error('В ответе нет чека. Попробуйте ещё раз позже.');
         load(text);
     } catch (e) { say(e.message); }
     finally { $('fetch').disabled = false; }
@@ -188,17 +174,10 @@ $('link').oninput = e => setLink(e.target.value);
 $('fetch').onclick = fetchReceipt;
 $('key').value = store.get('key', '');
 $('key').onchange = e => { store.set('key', e.target.value.trim()); say('Сохранено.'); };
-$('parse').onclick = () => load($('text').value);
 $('send').onclick = send;
 $('sheet').onchange = e => {
     const v = e.target.value.trim(), m = v.match(/\/d\/([\w-]{20,})/) || v.match(/^([\w-]{20,})$/);
     if (v && !m) return say('Не похоже на ссылку Google Таблицы.');
     store.set('sheet', m ? m[1] : ''); say('Сохранено.');
 };
-$('copy').onclick = async () => {
-    try { await navigator.clipboard.writeText($('bookmarklet').value); say('Код скопирован.'); } catch { $('bookmarklet').select(); }
-};
-$('bookmarklet').value = bookmarklet();
 showSheet();
-addEventListener('hashchange', readHash);
-readHash();
