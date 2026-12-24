@@ -6,6 +6,7 @@ h1 { font-size: 24px; margin: 0 0 12px; }
 h2 { font-size: 18px; margin: 24px 0 8px; }
 input, textarea, button, .button { width: 100%; font: inherit; padding: 12px; margin: 6px 0; border-radius: 8px; border: 1px solid var(--line); }
 button, .button { display: block; background: var(--accent); color: #fff; border: 0; text-align: center; text-decoration: none; cursor: pointer; }
+.secondary { background: none; color: inherit; border: 1px solid var(--line); }
 button:disabled { opacity: .5; }
 [hidden] { display: none !important; }
 #head { font-weight: 600; }
