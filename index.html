@@ -19,16 +19,17 @@
     <p id="status" role="status"></p>
 
     <section>
-        <h2>1. Откройте чек</h2>
+        <h2>Чек</h2>
         <button id="scan">Сканировать QR</button>
         <div id="reader"></div>
         <input type="url" id="link" placeholder="или ссылка из QR" aria-label="Ссылка из QR">
-        <a id="open" class="button" target="_blank" rel="noopener" hidden>Открыть чек на mev.sfs.md</a>
+        <button id="fetch" hidden>Загрузить товары</button>
+        <a id="open" class="button secondary" target="_blank" rel="noopener" hidden>Открыть чек на mev.sfs.md</a>
     </section>
 
     <section>
-        <h2>2. Передайте его сюда</h2>
-        <p>На странице чека запустите закладку «Чек». Или скопируйте весь текст страницы и вставьте:</p>
+        <h2>Если не загрузился</h2>
+        <p>Откройте чек на mev.sfs.md. На его странице чека запустите закладку «Чек». Или скопируйте весь текст страницы и вставьте:</p>
         <textarea id="text" rows="4" placeholder="Текст чека" aria-label="Текст чека"></textarea>
         <button id="parse">Разобрать</button>
     </section>
@@ -38,7 +39,10 @@
         <h2>Таблица</h2>
         <p>Ссылка на вашу Google Таблицу. Если оставить пустой, создастся новая.</p>
         <input type="text" id="sheet" placeholder="https://docs.google.com/spreadsheets/d/…" aria-label="Ссылка на таблицу">
-        <h2>Закладка «Чек»</h2>
+        <h2>Ключ corsproxy.io</h2>
+        <p>Нужен, чтобы товары загружались сразу после сканирования. Хранится только в этом браузере и отправляется только на corsproxy.io.</p>
+        <input type="password" id="key" autocomplete="off" aria-label="Ключ corsproxy.io">
+        <h2>Закладка «Чек» (запасной способ)</h2>
         <p>Добавьте любую страницу в закладки, назовите её «Чек» и замените адрес на этот код:</p>
         <textarea id="bookmarklet" rows="4" readonly aria-label="Код закладки"></textarea>
         <button id="copy">Скопировать код</button>

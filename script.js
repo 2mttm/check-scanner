@@ -60,6 +60,7 @@ function bookmarklet() {
 function setLink(value) {
     const url = receiptUrl(value);
     $('open').hidden = !url;
+    $('fetch').hidden = !url;
     if (url) $('open').href = url;
     say(value && !url ? 'Это не ссылка на чек mev.sfs.md.' : '');
 }
@@ -73,8 +74,47 @@ async function toggleScan() {
             $('link').value = text;
             setLink(text);
             toggleScan();
+            if (receiptUrl(text) && store.get('key', '')) fetchReceipt();
         }, () => {});
     } catch { scanner = null; $('scan').textContent = 'Сканировать QR'; say('Нет доступа к камере.'); }
+}
+
+// --- Загрузка через corsproxy.io ---
+// Каждый элемент без вложенных становится отдельной строкой, классы не важны
+function htmlToText(html) {
+    const lines = [], add = s => { s = s.replace(/\s+/g, ' ').trim(); if (s) lines.push(s); };
+    (function walk(el) {
+        if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(el.tagName)) return;
+        if (!el.children.length) return add(el.textContent);
+        for (const n of el.childNodes) n.nodeType === 1 ? walk(n) : n.nodeType === 3 && add(n.data);
+    })(new DOMParser().parseFromString(html, 'text/html').body);
+    const end = lines.findIndex(l => l.startsWith('Ați depistat'));
+    return lines.slice(0, end < 0 ? undefined : end).join('\n');
+}
+async function fetchReceipt() {
+    const url = receiptUrl($('link').value), key = store.get('key', '');
+    if (!url) return say('Это не ссылка на чек mev.sfs.md.');
+    if (!key) return say('Для загрузки укажите ключ corsproxy.io в «Настройке» или передайте чек закладкой.');
+    const short = url.replace('mev.sfs.md/receipt-verifier/', 'sift-mev.sfs.md/receipt/');   // короткий адрес, как в QR
+    $('receipt').hidden = true;
+    current = null;
+    $('fetch').disabled = true;
+    say('Загружаю чек…');
+    try {
+        let r;
+        try { r = await fetch(`https://corsproxy.io/?key=${encodeURIComponent(key)}&url=${encodeURIComponent(short)}`); }
+        catch { throw new Error('Нет связи с corsproxy.io, или ключ не разрешён для этого сайта.'); }
+        const body = await r.text();
+        if (!r.ok) {
+            let why = '';
+            try { why = JSON.parse(body).message || ''; } catch { /* ответ не JSON */ }
+            throw new Error(`Чек не загрузился (${r.status}). ${why}`.trim() + ' Откройте его и передайте закладкой.');
+        }
+        const text = htmlToText(body);
+        if (!/COD\s+FISCAL/i.test(text)) throw new Error('В ответе нет чека. Откройте его и передайте закладкой.');
+        load(text);
+    } catch (e) { say(e.message); }
+    finally { $('fetch').disabled = false; }
 }
 
 // --- Google Таблица ---
@@ -145,6 +185,9 @@ function showSheet() {
 
 $('scan').onclick = toggleScan;
 $('link').oninput = e => setLink(e.target.value);
+$('fetch').onclick = fetchReceipt;
+$('key').value = store.get('key', '');
+$('key').onchange = e => { store.set('key', e.target.value.trim()); say('Сохранено.'); };
 $('parse').onclick = () => load($('text').value);
 $('send').onclick = send;
 $('sheet').onchange = e => {
