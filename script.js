@@ -81,16 +81,16 @@ async function fetchReceipt() {
     const url = receiptUrl($('link').value);
     if (!url) return say('Это не ссылка на чек mev.sfs.md.');
     if (!window.corsfix) return say('Не загрузился модуль Corsfix. Обновите страницу.');
-    const short = url.replace('mev.sfs.md/receipt-verifier/', 'sift-mev.sfs.md/receipt/');   // короткий адрес, как в QR
     $('receipt').hidden = true;
     current = null;
     $('fetch').disabled = true;
     say('Загружаю чек…');
     try {
         let r;
-        try { r = await corsfix.fetch(short); }
+        try { r = await corsfix.fetch(url); }
         catch (e) {
             if (String(e.code).startsWith('free_tier_')) throw new Error('Закончился бесплатный лимит Corsfix.');
+            if (e.code === 'target_unreachable') throw new Error('Corsfix не может соединиться с mev.sfs.md.');
             throw new Error(e.code ? `Corsfix: ${e.message} (${e.code})` : 'Нет связи с Corsfix.');
         }
         const body = await r.text();
