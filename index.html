@@ -32,14 +32,12 @@
         <h2>Таблица</h2>
         <p>Ссылка на вашу Google Таблицу. Если оставить пустой, создастся новая.</p>
         <input type="text" id="sheet" placeholder="https://docs.google.com/spreadsheets/d/…" aria-label="Ссылка на таблицу">
-        <h2>Ключ corsproxy.io</h2>
-        <p>Без него чек не загрузится. Хранится только в этом браузере и отправляется только на corsproxy.io.</p>
-        <input type="password" id="key" autocomplete="off" aria-label="Ключ corsproxy.io">
     </details>
 </main>
 <datalist id="categories"></datalist>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="https://unpkg.com/corsfix@2.1.0/corsfix.js" integrity="sha384-lbe00JHbRGDFKoexEbxfl4diD6gUCqKFd/x+cSSOv8JroxALrQWPduOA8OaUdScC" crossorigin="anonymous"></script>
 <script src="parser.js"></script>
 <script src="script.js"></script>
 </body>
