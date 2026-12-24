@@ -60,12 +60,12 @@ async function toggleScan() {
             $('link').value = text;
             setLink(text);
             toggleScan();
-            if (receiptUrl(text) && store.get('key', '')) fetchReceipt();
+            if (receiptUrl(text)) fetchReceipt();
         }, () => {});
     } catch { scanner = null; $('scan').textContent = 'Сканировать QR'; say('Нет доступа к камере.'); }
 }
 
-// --- Загрузка через corsproxy.io ---
+// --- Загрузка через Corsfix (бесплатно, без ключа) ---
 // Каждый элемент без вложенных становится отдельной строкой, классы не важны
 function htmlToText(html) {
     const lines = [], add = s => { s = s.replace(/\s+/g, ' ').trim(); if (s) lines.push(s); };
@@ -78,9 +78,9 @@ function htmlToText(html) {
     return lines.slice(0, end < 0 ? undefined : end).join('\n');
 }
 async function fetchReceipt() {
-    const url = receiptUrl($('link').value), key = store.get('key', '');
+    const url = receiptUrl($('link').value);
     if (!url) return say('Это не ссылка на чек mev.sfs.md.');
-    if (!key) return say('Для загрузки укажите ключ corsproxy.io в «Настройке».');
+    if (!window.corsfix) return say('Не загрузился модуль Corsfix. Обновите страницу.');
     const short = url.replace('mev.sfs.md/receipt-verifier/', 'sift-mev.sfs.md/receipt/');   // короткий адрес, как в QR
     $('receipt').hidden = true;
     current = null;
@@ -88,14 +88,13 @@ async function fetchReceipt() {
     say('Загружаю чек…');
     try {
         let r;
-        try { r = await fetch(`https://corsproxy.io/?key=${encodeURIComponent(key)}&url=${encodeURIComponent(short)}`); }
-        catch { throw new Error('Нет связи с corsproxy.io, или ключ не разрешён для этого сайта.'); }
-        const body = await r.text();
-        if (!r.ok) {
-            let why = '';
-            try { why = JSON.parse(body).message || ''; } catch { /* ответ не JSON */ }
-            throw new Error(`Чек не загрузился (${r.status}). ${why}`.trim());
+        try { r = await corsfix.fetch(short); }
+        catch (e) {
+            if (String(e.code).startsWith('free_tier_')) throw new Error('Закончился бесплатный лимит Corsfix.');
+            throw new Error(e.code ? `Corsfix: ${e.message} (${e.code})` : 'Нет связи с Corsfix.');
         }
+        const body = await r.text();
+        if (!r.ok) throw new Error(`Чек не загрузился: mev.sfs.md ответил ${r.status}.`);
         const text = htmlToText(body);
         if (!/COD\s+FISCAL/i.test(text)) throw new Error('В ответе нет чека. Попробуйте ещё раз позже.');
         load(text);
@@ -172,8 +171,7 @@ function showSheet() {
 $('scan').onclick = toggleScan;
 $('link').oninput = e => setLink(e.target.value);
 $('fetch').onclick = fetchReceipt;
-$('key').value = store.get('key', '');
-$('key').onchange = e => { store.set('key', e.target.value.trim()); say('Сохранено.'); };
+try { localStorage.removeItem('key'); } catch { /* память недоступна */ }   // ключ corsproxy.io больше не нужен
 $('send').onclick = send;
 $('sheet').onchange = e => {
     const v = e.target.value.trim(), m = v.match(/\/d\/([\w-]{20,})/) || v.match(/^([\w-]{20,})$/);
